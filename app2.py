@@ -1,45 +1,21 @@
-import os
 import random
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
-from matplotlib.patches import Arc, Rectangle
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
-from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn
-from rich.theme import Theme
-from rich import print as rprint
+from matplotlib.patches import Arc
+import streamlit as st
 import warnings
 
-# Suppress seaborn/matplotlib warnings for cleaner CLI output
+# Suppress warnings for cleaner execution
 warnings.filterwarnings("ignore")
 
-# Set up a custom theme for our Rich UI
-custom_theme = Theme({
-    "info": "cyan",
-    "warning": "yellow",
-    "danger": "bold red",
-    "success": "bold green",
-    "team_a": "bold bright_cyan",
-    "team_b": "bold bright_magenta"
-})
-console = Console(theme=custom_theme)
-
-# ==========================================
-# 1. MOCK DATA GENERATOR
-# ==========================================
-
-def generate_mock_data(filepath="match_data.csv"):
+def generate_mock_data():
     """
-    Generates a realistic mock CSV of football match events if one doesn't exist.
+    Generates a realistic mock dataframe of football match events.
     Pitch coordinates assume UEFA standard: 105m (X) x 68m (Y).
     Team A attacks right (0 -> 105), Team B attacks left (105 -> 0).
     """
-    if os.path.exists(filepath):
-        return filepath
-        
     events = []
     teams = ["Team A", "Team B"]
     event_types = ["Pass", "Shot", "Tackle", "Interception", "Goal"]
@@ -82,19 +58,11 @@ def generate_mock_data(filepath="match_data.csv"):
             events.append([minute, team, ev_type, round(x, 2), round(y, 2)])
 
     df = pd.DataFrame(events, columns=["Minute", "Team", "Event_Type", "X_Coord", "Y_Coord"])
-    df.to_csv(filepath, index=False)
-    return filepath
-
-
-# ==========================================
-# 2. DATA PROCESSOR
-# ==========================================
+    return df
 
 class DataProcessor:
     """Handles parsing event logs and calculating momentum."""
-    
-    def __init__(self, filepath):
-        self.filepath = filepath
+    def __init__(self):
         # Weighting system for momentum algorithm
         self.event_weights = {
             "Goal": 10.0,
@@ -103,13 +71,6 @@ class DataProcessor:
             "Interception": 2.0,
             "Tackle": 1.5
         }
-        
-    def load_data(self):
-        try:
-            return pd.read_csv(self.filepath)
-        except Exception as e:
-            console.print(f"[danger]Error loading {self.filepath}: {e}[/danger]")
-            return None
 
     def calculate_momentum(self, df, window=5):
         """Calculates rolling momentum for both teams."""
@@ -138,11 +99,6 @@ class DataProcessor:
             'Team_B_Raw': team_b_rolling
         }).reset_index(drop=True)
 
-
-# ==========================================
-# 3. PITCH DRAWER
-# ==========================================
-
 class PitchDrawer:
     """Draws a professional football pitch using Matplotlib."""
     
@@ -161,18 +117,14 @@ class PitchDrawer:
         # Center circle
         center_circle = plt.Circle((x_max/2, y_max/2), 9.15, color=line_color, fill=False, lw=2)
         ax.add_patch(center_circle)
-        ax.plot(x_max/2, y_max/2, 'o', color=line_color, markersize=4) # Center spot
+        ax.plot(x_max/2, y_max/2, 'o', color=line_color, markersize=4) 
         
         # Penalty boxes
-        # Left
         ax.plot([0, 16.5, 16.5, 0], [y_max/2 - 20.15, y_max/2 - 20.15, y_max/2 + 20.15, y_max/2 + 20.15], color=line_color, lw=2)
-        # Right
         ax.plot([x_max, x_max - 16.5, x_max - 16.5, x_max], [y_max/2 - 20.15, y_max/2 - 20.15, y_max/2 + 20.15, y_max/2 + 20.15], color=line_color, lw=2)
         
         # 6-yard boxes
-        # Left
         ax.plot([0, 5.5, 5.5, 0], [y_max/2 - 9.16, y_max/2 - 9.16, y_max/2 + 9.16, y_max/2 + 9.16], color=line_color, lw=2)
-        # Right
         ax.plot([x_max, x_max - 5.5, x_max - 5.5, x_max], [y_max/2 - 9.16, y_max/2 - 9.16, y_max/2 + 9.16, y_max/2 + 9.16], color=line_color, lw=2)
         
         # Penalty spots
@@ -185,7 +137,6 @@ class PitchDrawer:
         ax.add_patch(left_arc)
         ax.add_patch(right_arc)
         
-        # Strip axes formatting
         ax.set_xticks([])
         ax.set_yticks([])
         ax.set_xlim(-5, x_max + 5)
@@ -193,48 +144,32 @@ class PitchDrawer:
         
         return ax
 
-
-# ==========================================
-# 4. VISUALIZER
-# ==========================================
-
 class Visualizer:
-    """Generates the advanced metrics visualizations."""
-    
-    def __init__(self, output_dir="output"):
-        self.output_dir = output_dir
-        if not os.path.exists(output_dir):
-            os.makedirs(output_dir)
-            
-        # Design tokens
-        self.bg_color = '#121212'
+    """Generates the advanced metrics visualizations returning Figures."""
+    def __init__(self):
+        self.bg_color = '#0e1117' # Streamlit dark mode background
         self.text_color = '#e0e0e0'
-        self.team_a_color = '#00e5ff' # Cyan
-        self.team_b_color = '#ff007f' # Magenta
+        self.team_a_color = '#00e5ff' 
+        self.team_b_color = '#ff007f' 
         
     def plot_momentum(self, momentum_df):
-        """Plots the rolling momentum timeline."""
-        fig, ax = plt.subplots(figsize=(14, 6), facecolor=self.bg_color)
+        fig, ax = plt.subplots(figsize=(14, 5), facecolor=self.bg_color)
         ax.set_facecolor(self.bg_color)
         
         minutes = momentum_df['Minute']
         momentum = momentum_df['Momentum']
         
-        # Fill positive (Team A) and negative (Team B)
         ax.fill_between(minutes, momentum, 0, where=(momentum > 0), interpolate=True, color=self.team_a_color, alpha=0.8, label="Team A Control")
         ax.fill_between(minutes, momentum, 0, where=(momentum <= 0), interpolate=True, color=self.team_b_color, alpha=0.8, label="Team B Control")
         
-        # Styling
-        ax.set_title("Match Momentum Timeline", color=self.text_color, fontsize=18, fontweight='bold', pad=20)
+        ax.set_title("Match Momentum Timeline", color=self.text_color, fontsize=16, fontweight='bold', pad=15)
         ax.set_xlabel("Minute", color=self.text_color, fontsize=12)
         ax.set_ylabel("Momentum Score", color=self.text_color, fontsize=12)
         ax.tick_params(colors=self.text_color)
         
-        # Add half-time line
         ax.axvline(x=45, color='#ffffff', linestyle='--', alpha=0.5)
-        ax.text(45.5, ax.get_ylim()[1]*0.9, 'HT', color='#ffffff', alpha=0.8)
+        ax.text(45.5, ax.get_ylim()[1]*0.8, 'HT', color='#ffffff', alpha=0.8)
         
-        # Clean up borders
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
         ax.spines['bottom'].set_color(self.text_color)
@@ -245,133 +180,91 @@ class Visualizer:
             text.set_color(self.text_color)
 
         plt.tight_layout()
-        out_path = os.path.join(self.output_dir, "momentum_timeline.png")
-        plt.savefig(out_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        return out_path
+        return fig
         
     def plot_defensive_heatmap(self, df):
-        """Plots a spatial density heatmap for defensive actions using Kernel Density Estimation."""
         fig, ax = plt.subplots(figsize=(12, 8), facecolor=self.bg_color)
         
-        # Draw the pitch
         PitchDrawer.draw(ax, pitch_color=self.bg_color, line_color='#444444')
         
-        # Filter defensive actions
         def_actions = df[df['Event_Type'].isin(['Tackle', 'Interception'])]
         team_a_def = def_actions[def_actions['Team'] == 'Team A']
         team_b_def = def_actions[def_actions['Team'] == 'Team B']
         
-        # Plot Team A density (Defending left side generally)
         if not team_a_def.empty:
-            sns.kdeplot(
-                x=team_a_def['X_Coord'], 
-                y=team_a_def['Y_Coord'],
-                fill=True, 
-                cmap="mako", 
-                alpha=0.6,
-                levels=8,
-                ax=ax,
-                thresh=0.05
-            )
-            # Plot actual points
+            sns.kdeplot(x=team_a_def['X_Coord'], y=team_a_def['Y_Coord'], fill=True, cmap="mako", alpha=0.6, levels=8, ax=ax, thresh=0.05)
             ax.scatter(team_a_def['X_Coord'], team_a_def['Y_Coord'], c=self.team_a_color, s=20, edgecolor='white', alpha=0.8, label="Team A Actions", zorder=3)
             
-        # Plot Team B density
         if not team_b_def.empty:
-            sns.kdeplot(
-                x=team_b_def['X_Coord'], 
-                y=team_b_def['Y_Coord'],
-                fill=True, 
-                cmap="flare", 
-                alpha=0.6,
-                levels=8,
-                ax=ax,
-                thresh=0.05
-            )
+            sns.kdeplot(x=team_b_def['X_Coord'], y=team_b_def['Y_Coord'], fill=True, cmap="flare", alpha=0.6, levels=8, ax=ax, thresh=0.05)
             ax.scatter(team_b_def['X_Coord'], team_b_def['Y_Coord'], c=self.team_b_color, s=20, edgecolor='white', alpha=0.8, label="Team B Actions", zorder=3)
 
-        ax.set_title("Defensive Vulnerability & Action Heatmap", color=self.text_color, fontsize=18, fontweight='bold', pad=20)
+        ax.set_title("Defensive Vulnerability & Action Heatmap", color=self.text_color, fontsize=16, fontweight='bold', pad=15)
         
         legend = ax.legend(facecolor=self.bg_color, edgecolor=self.bg_color, loc="upper right")
         for text in legend.get_texts():
             text.set_color(self.text_color)
             
-        out_path = os.path.join(self.output_dir, "defensive_heatmap.png")
-        plt.savefig(out_path, dpi=300, bbox_inches='tight')
-        plt.close()
-        return out_path
-
-
-# ==========================================
-# 5. CLI ENTRY POINT
-# ==========================================
+        return fig
 
 def main():
-    os.system('cls' if os.name == 'nt' else 'clear')
+    st.set_page_config(page_title="Pitch Vision Analytics", page_icon="⚽", layout="wide")
     
-    console.print(Panel(
-        "[bold white]⚽ Pitch-Vision Analytics Pipeline[/bold white]\n[dim]Professional grade spatial and momentum mapping[/dim]", 
-        border_style="blue",
-        expand=False
-    ))
+    st.title("⚽ Pitch-Vision Analytics Pipeline")
+    st.markdown("Professional grade spatial and momentum mapping. Upload your match logs or run the demo below.")
     
-    filepath = "match_data.csv"
-    
-    # Run the pipeline with Rich progress tracking
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        console=console,
-        transient=True,
-    ) as progress:
+    # Sidebar for controls
+    with st.sidebar:
+        st.header("Data Source")
+        uploaded_file = st.file_uploader("Upload Match CSV", type=["csv"])
+        use_demo = st.button("Run Demo Dataset", type="primary")
         
-        # Step 1: Data Ingestion
-        task1 = progress.add_task("[info]Ingesting Match Logs...", total=100)
-        filepath = generate_mock_data(filepath)
-        processor = DataProcessor(filepath)
-        df = processor.load_data()
-        progress.update(task1, advance=100)
+        st.markdown("---")
+        st.markdown("**Expected CSV format:**\nColumns: `Minute`, `Team`, `Event_Type`, `X_Coord`, `Y_Coord`")
         
-        if df is None: return
+    df = None
+    
+    if uploaded_file is not None:
+        df = pd.read_csv(uploaded_file)
+    elif use_demo:
+        with st.spinner("Generating 90 minutes of mock match data..."):
+            df = generate_mock_data()
+            
+    if df is not None:
+        processor = DataProcessor()
+        visualizer = Visualizer()
         
-        # Step 2: Momentum Processing
-        task2 = progress.add_task("[warning]Calculating Rolling Momentum...", total=100)
-        momentum_df = processor.calculate_momentum(df)
-        progress.update(task2, advance=100)
-        
-        # Step 3: Visualization & Spatial Heatmaps
-        task3 = progress.add_task("[success]Generating KDE Spatial Heatmaps & Plots...", total=100)
-        visualizer = Visualizer(output_dir="output")
-        mom_path = visualizer.plot_momentum(momentum_df)
-        heat_path = visualizer.plot_defensive_heatmap(df)
-        progress.update(task3, advance=100)
-        
-    # Generate Output Summary Table
-    console.print("\n[success]✔ Pipeline Execution Complete![/success]\n")
-    
-    table = Table(show_header=True, header_style="bold blue", expand=True)
-    table.add_column("Metric", style="dim")
-    table.add_column("Team A", style="team_a", justify="center")
-    table.add_column("Team B", style="team_b", justify="center")
-    
-    team_a_events = len(df[df['Team'] == 'Team A'])
-    team_b_events = len(df[df['Team'] == 'Team B'])
-    team_a_def = len(df[(df['Team'] == 'Team A') & (df['Event_Type'].isin(['Tackle', 'Interception']))])
-    team_b_def = len(df[(df['Team'] == 'Team B') & (df['Event_Type'].isin(['Tackle', 'Interception']))])
-    
-    table.add_row("Total Events Logged", str(team_a_events), str(team_b_events))
-    table.add_row("Defensive Actions (Heatmap)", str(team_a_def), str(team_b_def))
-    table.add_row("Avg Momentum Score", f"{momentum_df['Team_A_Raw'].mean():.2f}", f"{momentum_df['Team_B_Raw'].mean():.2f}")
-    
-    console.print(table)
-    
-    console.print(f"\n[bold white]📂 Generated Assets Saved To:[/bold white]")
-    console.print(f" 📈 Momentum Graph:  [cyan]{mom_path}[/cyan]")
-    console.print(f" 🗺️ Spatial Heatmap: [magenta]{heat_path}[/magenta]")
-    console.print("\n[dim]Open the 'output' folder in your directory to view the generated images.[/dim]\n")
-
+        # Data Preview
+        with st.expander("View Raw Match Data"):
+            st.dataframe(df, use_container_width=True)
+            
+        # Processing
+        with st.spinner("Calculating Momentum and Spatial Data..."):
+            momentum_df = processor.calculate_momentum(df)
+            
+            st.markdown("### Match Overview")
+            col1, col2, col3, col4 = st.columns(4)
+            
+            team_a_events = len(df[df['Team'] == 'Team A'])
+            team_b_events = len(df[df['Team'] == 'Team B'])
+            team_a_def = len(df[(df['Team'] == 'Team A') & (df['Event_Type'].isin(['Tackle', 'Interception']))])
+            team_b_def = len(df[(df['Team'] == 'Team B') & (df['Event_Type'].isin(['Tackle', 'Interception']))])
+            
+            col1.metric("Team A Total Events", team_a_events)
+            col2.metric("Team B Total Events", team_b_events)
+            col3.metric("Team A Def. Actions", team_a_def)
+            col4.metric("Team B Def. Actions", team_b_def)
+            
+            st.markdown("---")
+            
+            st.markdown("### Match Momentum Timeline")
+            fig_momentum = visualizer.plot_momentum(momentum_df)
+            st.pyplot(fig_momentum)
+            
+            st.markdown("### Spatial Defensive Heatmap")
+            st.markdown("Kernel Density Estimation (KDE) highlights areas where defenses were overworked.")
+            fig_heatmap = visualizer.plot_defensive_heatmap(df)
+            st.pyplot(fig_heatmap)
 
 if __name__ == "__main__":
     main()
